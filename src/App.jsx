@@ -1,122 +1,534 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import './App.css'
+import { useState, useEffect, useRef, useCallback } from 'react';
+import { soundEngine } from './sound';
+import './App.css';
 
-function App() {
-  const [count, setCount] = useState(0)
+const PRESETS = [
+  { id: 'sparring', label: 'Спаринг (3:00 / 1:00 × 6)', rounds: 6, work: 180, rest: 60, prep: 10 },
+  { id: 'pro', label: 'Профи (3:00 / 1:00 × 12)', rounds: 12, work: 180, rest: 60, prep: 10 },
+  { id: 'amateur', label: 'Аматьорски (2:00 / 1:00)', rounds: 3, work: 120, rest: 60, prep: 10 },
+  { id: 'bag', label: 'Чувал 30-сек (3:00 / 1:00)', rounds: 6, work: 180, rest: 60, prep: 10, tempo: true, combos: true },
+];
 
-  return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.jsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
+const DEFAULT_COMBOS = [
+  { code: '1 - 2', desc: 'Ляв прав – Десен прав' },
+  { code: '1 - 1 - 2', desc: 'Двоен ляв – Десен прав' },
+  { code: '1 - 2 - 3', desc: 'Ляв прав – Десен прав – Ляво кроше' },
+  { code: '1 - 2 - 3 - 2', desc: 'Ляв – Десен – Ляво кроше – Десен прав' },
+  { code: '1 - 2 - 5 - 2', desc: 'Ляв – Десен – Ляв ъперкът – Десен прав' },
+  { code: '3 - 2 - 3', desc: 'Ляво кроше – Десен прав – Ляво кроше' },
+  { code: '1 - 6 - 3 - 2', desc: 'Ляв прав – Десен ъперкът – Ляво кроше – Десен' },
+  { code: '2 - 3 - 2', desc: 'Десен прав – Ляво кроше – Десен прав' },
+];
 
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
-  )
+function formatTime(totalSeconds) {
+  const mins = Math.floor(totalSeconds / 60);
+  const secs = totalSeconds % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
-export default App
+export default function App() {
+  // Основни настройки
+  const [totalRounds, setTotalRounds] = useState(6);
+  const [workDuration, setWorkDuration] = useState(180);
+  const [restDuration, setRestDuration] = useState(60);
+  const [prepDuration, setPrepDuration] = useState(10);
+  const [muted, setMuted] = useState(false);
+
+  // Настройки за 30-сек интервали и гласови команди
+  const [tempoMode, setTempoMode] = useState(true);
+  const [tempoWord, setTempoWord] = useState('Темпо!'); // 'Темпо!' | 'Работа!'
+  const [voiceEnabled, setVoiceEnabled] = useState(true);
+
+  // Настройки за комбинации
+  const [combosEnabled, setCombosEnabled] = useState(true);
+  const [combos, setCombos] = useState(() => {
+    try {
+      const saved = localStorage.getItem('boxing_timer_combos');
+      return saved ? JSON.parse(saved) : DEFAULT_COMBOS;
+    } catch {
+      return DEFAULT_COMBOS;
+    }
+  });
+  const [activeCombo, setActiveCombo] = useState(DEFAULT_COMBOS[0]);
+  const [newComboCode, setNewComboCode] = useState('');
+  const [newComboDesc, setNewComboDesc] = useState('');
+
+  // Състояние на таймера
+  const [phase, setPhase] = useState('idle');
+  const [currentRound, setCurrentRound] = useState(1);
+  const [timeLeft, setTimeLeft] = useState(10);
+  const [isRunning, setIsRunning] = useState(false);
+
+  const wakeLockRef = useRef(null);
+
+  useEffect(() => {
+    localStorage.setItem('boxing_timer_combos', JSON.stringify(combos));
+  }, [combos]);
+
+  // Wake Lock за екрана
+  useEffect(() => {
+    const requestWakeLock = async () => {
+      if ('wakeLock' in navigator && isRunning) {
+        try {
+          wakeLockRef.current = await navigator.wakeLock.request('screen');
+        } catch {
+          // Игнорираме при отказ от браузъра
+        }
+      } else if (wakeLockRef.current) {
+        wakeLockRef.current.release().catch(() => {});
+        wakeLockRef.current = null;
+      }
+    };
+    requestWakeLock();
+    return () => {
+      if (wakeLockRef.current) wakeLockRef.current.release().catch(() => {});
+    };
+  }, [isRunning]);
+
+  useEffect(() => {
+    if (phase === 'idle') {
+      setTimeLeft(prepDuration > 0 ? prepDuration : workDuration);
+    }
+  }, [prepDuration, workDuration, phase]);
+
+ const pickNextCombo = useCallback(
+    (announce = false, prefix = '') => {
+      if (!combosEnabled || combos.length === 0) {
+        if (announce && prefix) soundEngine.speak(prefix);
+        return null;
+      }
+      const pool = combos.length > 1 ? combos.filter((c) => c.code !== activeCombo?.code) : combos;
+      const chosen = pool[Math.floor(Math.random() * pool.length)];
+      setActiveCombo(chosen);
+
+      const spokenCombo = chosen.code.replace(/-/g, ', ');
+      if (announce) {
+        soundEngine.speak(prefix ? `${prefix} ${spokenCombo}` : spokenCombo);
+      }
+      return spokenCombo;
+    },
+    [combosEnabled, combos, activeCombo]
+  );
+
+  const toggleMute = () => {
+    const next = !muted;
+    setMuted(next);
+    soundEngine.setMuted(next);
+  };
+
+  const toggleVoice = () => {
+    const next = !voiceEnabled;
+    setVoiceEnabled(next);
+    soundEngine.setVoiceEnabled(next);
+  };
+
+  const applyPreset = (preset) => {
+    setIsRunning(false);
+    setPhase('idle');
+    setCurrentRound(1);
+    setTotalRounds(preset.rounds);
+    setWorkDuration(preset.work);
+    setRestDuration(preset.rest);
+    setPrepDuration(preset.prep);
+    if (typeof preset.tempo === 'boolean') setTempoMode(preset.tempo);
+    if (typeof preset.combos === 'boolean') setCombosEnabled(preset.combos);
+  };
+
+  const handleStartPause = () => {
+    soundEngine.init();
+
+    if (phase === 'idle' || phase === 'finished') {
+      setCurrentRound(1);
+      if (prepDuration > 0) {
+        setPhase('prep');
+        setTimeLeft(prepDuration);
+        soundEngine.speak('Приготви се');
+      } else {
+        setPhase('work');
+        setTimeLeft(workDuration);
+        soundEngine.playBell(1);
+        pickNextCombo(true);
+      }
+      setIsRunning(true);
+      return;
+    }
+
+    setIsRunning((prev) => !prev);
+  };
+
+  const handleReset = () => {
+    setIsRunning(false);
+    setPhase('idle');
+    setCurrentRound(1);
+    setTimeLeft(prepDuration > 0 ? prepDuration : workDuration);
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+  };
+
+  const advancePhase = useCallback(() => {
+    if (phase === 'prep') {
+      setPhase('work');
+      setTimeLeft(workDuration);
+      soundEngine.playBell(1);
+      setTimeout(() => pickNextCombo(true), 450);
+    } else if (phase === 'work') {
+      if (currentRound >= totalRounds) {
+        setPhase('finished');
+        setIsRunning(false);
+        setTimeLeft(0);
+        soundEngine.playBell(3);
+        setTimeout(() => soundEngine.speak('Край на тренировката'), 900);
+      } else {
+        setPhase('rest');
+        setTimeLeft(restDuration);
+        soundEngine.playBell(2);
+        setTimeout(() => soundEngine.speak('Почивка'), 750);
+      }
+    } else if (phase === 'rest') {
+      setCurrentRound((r) => r + 1);
+      setPhase('work');
+      setTimeLeft(workDuration);
+      soundEngine.playBell(1);
+      setTimeout(() => pickNextCombo(true), 450);
+    }
+  }, [phase, currentRound, totalRounds, workDuration, restDuration, pickNextCombo]);
+
+  // 1. Само отброява секундите без странични ефекти вътре
+  useEffect(() => {
+    if (!isRunning) return;
+
+    const timer = setInterval(() => {
+      setTimeLeft((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+
+    return () => clearInterval(timer);
+  }, [isRunning]);
+
+  // 2. Реагира еднократно на всяка промяна на секундата
+  useEffect(() => {
+    if (!isRunning) return;
+
+    if (timeLeft === 0) {
+      advancePhase();
+      return;
+    }
+
+   if (phase === 'work') {
+      const elapsed = workDuration - timeLeft;
+
+      // На всеки кръгли 30 секунди (30, 60, 90, 120, 150...) излизаме от ускорението
+      if (elapsed > 0 && elapsed % 30 === 0) {
+        if (tempoMode) {
+          const nextComboSpoken = pickNextCombo(false);
+          soundEngine.playNormalAlert(nextComboSpoken || '');
+        } else {
+          pickNextCombo(true);
+        }
+      }
+
+      // На 20-та секунда от всеки 30-секунден блок -> „Темпо!“ / „Работа!“
+      if (tempoMode && elapsed % 30 === 20) {
+        soundEngine.playTempoAlert(tempoWord);
+      }
+    }
+
+    // Последните 3 секунди преди смяна на фазата
+    if (timeLeft > 0 && timeLeft <= 3) {
+      soundEngine.playTick(false);
+    }
+  }, [timeLeft, isRunning, phase, workDuration, tempoMode, tempoWord, advancePhase, pickNextCombo]);
+
+  // Изчисляваме позицията вътре в текущия 30-секунден интервал
+  const elapsedInRound = phase === 'work' ? workDuration - timeLeft : 0;
+  const secInBlock = elapsedInRound % 30; // 0..29
+  const isTempoBurst = phase === 'work' && tempoMode && secInBlock >= 20 && timeLeft > 0;
+  const blockRemaining = 30 - secInBlock;
+
+  const phaseLabel = {
+    idle: 'ГОТОВ ЗА СТАРТ',
+    prep: 'ПОДГОТОВКА',
+    work: isTempoBurst ? `🔥 ${tempoWord.toUpperCase()} (${blockRemaining} СЕК)` : 'РУНД — БОЙ!',
+    rest: 'ПОЧИВКА',
+    finished: 'ТРЕНИРОВКАТА ПРИКЛЮЧИ',
+  }[phase];
+
+  const handleAddCombo = (e) => {
+    e.preventDefault();
+    if (!newComboCode.trim()) return;
+    setCombos((prev) => [
+      ...prev,
+      {
+        code: newComboCode.trim(),
+        desc: newComboDesc.trim() || 'Потребителска комбинация',
+      },
+    ]);
+    setNewComboCode('');
+    setNewComboDesc('');
+  };
+
+  const handleRemoveCombo = (idx) => {
+    setCombos((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const adjustValue = (setter, delta, min, max) => {
+    setter((prev) => Math.min(max, Math.max(min, prev + delta)));
+  };
+
+  return (
+    <div className={`app-shell phase-${phase} ${isTempoBurst ? 'phase-tempo' : ''}`}>
+      <header className="top-bar">
+        <span className="brand">🥊 BOXING TIMER</span>
+        <div className="top-actions">
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={() => {
+              soundEngine.init();
+              soundEngine.playTempoAlert(tempoWord);
+            }}
+            title="Тест на сигнала за темпо"
+          >
+            🔥 Тест
+          </button>
+          <button
+            type="button"
+            className={`icon-btn ${!voiceEnabled ? 'muted' : ''}`}
+            onClick={toggleVoice}
+          >
+            {voiceEnabled ? '🗣️ Глас' : '🤐 Без глас'}
+          </button>
+          <button
+            type="button"
+            className={`icon-btn ${muted ? 'muted' : ''}`}
+            onClick={toggleMute}
+          >
+            {muted ? '🔇' : '🔊'}
+          </button>
+        </div>
+      </header>
+
+      {/* Основен дисплей */}
+      <main className="timer-card">
+        <div className="round-indicator">
+          {phase === 'finished'
+            ? `Завършени ${totalRounds} рунда`
+            : `РУНД ${currentRound} / ${totalRounds}`}
+        </div>
+
+        <div className="phase-badge">{phaseLabel}</div>
+
+        <div className="clock-display">{formatTime(timeLeft)}</div>
+
+        {/* Визуална лента за 30-секундния цикъл (20 сек нормално + 10 сек Темпо) */}
+        {tempoMode && phase === 'work' && (
+          <div className="tempo-bar-wrap">
+            <div className="tempo-bar-labels">
+              <span>20 сек ритъм</span>
+              <span className={isTempoBurst ? 'tempo-active-text' : ''}>
+                10 сек {tempoWord.toUpperCase()}
+              </span>
+            </div>
+            <div className="tempo-track">
+              <div
+                className={`tempo-fill ${isTempoBurst ? 'burst' : ''}`}
+                style={{ width: `${(secInBlock / 30) * 100}%` }}
+              />
+              <div className="tempo-marker" title="Начало на 10-сек Темпо" />
+            </div>
+          </div>
+        )}
+
+        {/* Активна боксова комбинация */}
+        {combosEnabled && activeCombo && (phase === 'work' || phase === 'prep' || phase === 'idle') && (
+          <div className="combo-callout">
+            <div className="combo-callout-header">
+              <span>КОМБИНАЦИЯ</span>
+              <button
+                type="button"
+                className="btn-next-combo"
+                onClick={() => pickNextCombo(phase === 'work')}
+              >
+                ↻ Следваща
+              </button>
+            </div>
+            <div className="combo-code">{activeCombo.code}</div>
+            <div className="combo-desc">{activeCombo.desc}</div>
+          </div>
+        )}
+
+        <div className="main-controls">
+          <button
+            type="button"
+            className={`btn-main ${isRunning ? 'btn-pause' : 'btn-start'}`}
+            onClick={handleStartPause}
+          >
+            {isRunning ? '⏸ ПАУЗА' : phase === 'idle' || phase === 'finished' ? '▶ СТАРТ' : '▶ ПРОДЪЛЖИ'}
+          </button>
+
+          <button
+            type="button"
+            className="btn-reset"
+            onClick={handleReset}
+            disabled={phase === 'idle' && !isRunning}
+          >
+            ↺ НУЛИРАЙ
+          </button>
+        </div>
+      </main>
+
+      {/* Настройки на 30-сек интервал и глас */}
+      <section className="panel">
+        <h3>Интервали и гласови команди</h3>
+        <div className="feature-toggles">
+          <label className="switch-row">
+            <input
+              type="checkbox"
+              checked={tempoMode}
+              onChange={(e) => setTempoMode(e.target.checked)}
+            />
+            <span>
+              На всеки <strong>30 сек</strong> — последните <strong>10 сек</strong> са ускорение
+            </span>
+          </label>
+
+          {tempoMode && (
+            <div className="word-selector">
+              <span>Команда при ускорение:</span>
+              <button
+                type="button"
+                className={tempoWord === 'Темпо!' ? 'active' : ''}
+                onClick={() => setTempoWord('Темпо!')}
+              >
+                „Темпо!“
+              </button>
+              <button
+                type="button"
+                className={tempoWord === 'Работа!' ? 'active' : ''}
+                onClick={() => setTempoWord('Работа!')}
+              >
+                „Работа!“
+              </button>
+            </div>
+          )}
+
+          <label className="switch-row">
+            <input
+              type="checkbox"
+              checked={combosEnabled}
+              onChange={(e) => setCombosEnabled(e.target.checked)}
+            />
+            <span>Обявявай боксови комбинации на всеки 30 сек</span>
+          </label>
+        </div>
+      </section>
+
+      {/* Управление на комбинациите */}
+      {combosEnabled && (
+        <section className="panel">
+          <h3>Списък с комбинации (1=Ляв, 2=Десен, 3=Л.кроше, 4=Д.кроше, 5=Л.ъперкът, 6=Д.ъперкът)</h3>
+
+          <div className="combos-tags">
+            {combos.map((c, idx) => (
+              <div
+                key={`${c.code}-${idx}`}
+                className={`combo-pill ${activeCombo?.code === c.code ? 'active' : ''}`}
+                onClick={() => setActiveCombo(c)}
+              >
+                <div>
+                  <strong>{c.code}</strong>
+                  <small>{c.desc}</small>
+                </div>
+                {combos.length > 1 && (
+                  <button
+                    type="button"
+                    className="pill-del"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleRemoveCombo(idx);
+                    }}
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+
+          <form onSubmit={handleAddCombo} className="add-combo-form">
+            <input
+              type="text"
+              placeholder="Напр. 1 - 2 - 3 - 6"
+              value={newComboCode}
+              onChange={(e) => setNewComboCode(e.target.value)}
+            />
+            <input
+              type="text"
+              placeholder="Описание (по избор)"
+              value={newComboDesc}
+              onChange={(e) => setNewComboDesc(e.target.value)}
+            />
+            <button type="submit" className="btn-add">
+              + Добави
+            </button>
+          </form>
+        </section>
+      )}
+
+      {/* Бързи режими */}
+      <section className="panel">
+        <h3>Бързи режими</h3>
+        <div className="presets-grid">
+          {PRESETS.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              className="preset-btn"
+              onClick={() => applyPreset(p)}
+              disabled={isRunning}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+      </section>
+
+      {/* Ръчни настройки */}
+      <section className="panel settings-grid">
+        <div className="setting-box">
+          <span className="setting-title">Рундове</span>
+          <div className="stepper">
+            <button type="button" disabled={isRunning} onClick={() => adjustValue(setTotalRounds, -1, 1, 20)}>−</button>
+            <strong>{totalRounds}</strong>
+            <button type="button" disabled={isRunning} onClick={() => adjustValue(setTotalRounds, 1, 1, 20)}>+</button>
+          </div>
+        </div>
+
+        <div className="setting-box">
+          <span className="setting-title">Време на рунд</span>
+          <div className="stepper">
+            <button type="button" disabled={isRunning} onClick={() => adjustValue(setWorkDuration, -30, 30, 600)}>−</button>
+            <strong>{formatTime(workDuration)}</strong>
+            <button type="button" disabled={isRunning} onClick={() => adjustValue(setWorkDuration, 30, 30, 600)}>+</button>
+          </div>
+        </div>
+
+        <div className="setting-box">
+          <span className="setting-title">Почивка</span>
+          <div className="stepper">
+            <button type="button" disabled={isRunning} onClick={() => adjustValue(setRestDuration, -10, 10, 300)}>−</button>
+            <strong>{formatTime(restDuration)}</strong>
+            <button type="button" disabled={isRunning} onClick={() => adjustValue(setRestDuration, 10, 10, 300)}>+</button>
+          </div>
+        </div>
+
+        <div className="setting-box">
+          <span className="setting-title">Подготовка</span>
+          <div className="stepper">
+            <button type="button" disabled={isRunning} onClick={() => adjustValue(setPrepDuration, -5, 0, 60)}>−</button>
+            <strong>{prepDuration} сек</strong>
+            <button type="button" disabled={isRunning} onClick={() => adjustValue(setPrepDuration, 5, 0, 60)}>+</button>
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+}
