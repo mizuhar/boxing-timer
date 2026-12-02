@@ -4,25 +4,50 @@ class SoundEngine {
     this.muted = false;
     this.voiceEnabled = true;
     this.selectedVoice = null;
+    this.preferredVoiceURI = localStorage.getItem('boxing_timer_voice') || '';
+    this.onVoicesLoaded = null;
 
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       const loadVoices = () => {
         const voices = window.speechSynthesis.getVoices();
         if (!voices.length) return;
 
-        // 1. Търсим български глас (напр. в Edge има вграден Microsoft Kalina/Borislav)
-        // 2. Ако няма на компютъра, ползваме руски/сръбски/хърватски или системния по подразбиране
+        // 1. Ако вече си избрал конкретен глас от менюто
+        const savedVoice = this.preferredVoiceURI
+          ? voices.find((v) => v.voiceURI === this.preferredVoiceURI)
+          : null;
+
+        // 2. Иначе търсим директно Yuri (мъжки глас), после друг руски/български
         this.selectedVoice =
-          voices.find((v) => v.lang.toLowerCase().startsWith('bg')) ||
+          savedVoice ||
+          voices.find((v) => v.name.toLowerCase().includes('yuri')) ||
           voices.find((v) => v.lang.toLowerCase().startsWith('ru')) ||
-          voices.find((v) => v.lang.toLowerCase().startsWith('sr')) ||
-          voices.find((v) => v.lang.toLowerCase().startsWith('hr')) ||
+          voices.find((v) => v.lang.toLowerCase().startsWith('bg')) ||
           voices.find((v) => v.default) ||
           voices[0];
+
+        if (this.onVoicesLoaded) {
+          this.onVoicesLoaded(voices, this.selectedVoice);
+        }
       };
 
       loadVoices();
       window.speechSynthesis.onvoiceschanged = loadVoices;
+    }
+  }
+
+  getVoices() {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return [];
+    return window.speechSynthesis.getVoices();
+  }
+
+  setVoiceByURI(voiceURI) {
+    this.preferredVoiceURI = voiceURI;
+    localStorage.setItem('boxing_timer_voice', voiceURI);
+    const voices = this.getVoices();
+    const found = voices.find((v) => v.voiceURI === voiceURI);
+    if (found) {
+      this.selectedVoice = found;
     }
   }
 
@@ -55,15 +80,14 @@ class SoundEngine {
       synth.cancel();
     }
 
-    // Кратко изчакване след cancel(), за да не заглуши Chrome новата реплика
     setTimeout(() => {
       const utterance = new SpeechSynthesisUtterance(text);
       if (this.selectedVoice) {
         utterance.voice = this.selectedVoice;
         utterance.lang = this.selectedVoice.lang;
       }
-      utterance.rate = 1.08;
-      utterance.pitch = 1.0;
+      utterance.rate = 1.05;
+      utterance.pitch = 0.95; // Леко по-плътен мъжки тембър
       utterance.volume = 1.0;
 
       synth.speak(utterance);
@@ -123,7 +147,7 @@ class SoundEngine {
 
     this.speak(word);
   }
-  // Единичен спокоен тон + гласова команда „Нормално!“ след края на 10-секундното ускорение
+
   playNormalAlert(extraText = '') {
     if (this.muted) return;
     this.init();

@@ -38,6 +38,10 @@ export default function App() {
   const [tempoMode, setTempoMode] = useState(true);
   const [tempoWord, setTempoWord] = useState('Темпо!'); // 'Темпо!' | 'Работа!'
   const [voiceEnabled, setVoiceEnabled] = useState(true);
+  const [voices, setVoices] = useState([]);
+  const [selectedVoiceURI, setSelectedVoiceURI] = useState(
+    () => localStorage.getItem('boxing_timer_voice') || ''
+  );
 
   // Настройки за комбинации
   const [combosEnabled, setCombosEnabled] = useState(true);
@@ -67,6 +71,32 @@ export default function App() {
     localStorage.setItem('boxing_timer_combos', JSON.stringify(combos));
   }, [combos]);
 
+  // Синхронизиране на системните гласове (приоритет за Yuri)
+  useEffect(() => {
+    const syncVoices = (list, current) => {
+      const relevant = list.filter(
+        (v) =>
+          v.lang.toLowerCase().startsWith('ru') ||
+          v.lang.toLowerCase().startsWith('bg') ||
+          v.lang.toLowerCase().startsWith('en')
+      );
+      setVoices(relevant.length ? relevant : list);
+      if (current && !selectedVoiceURI) {
+        setSelectedVoiceURI(current.voiceURI);
+      }
+    };
+
+    soundEngine.onVoicesLoaded = syncVoices;
+    const initial = soundEngine.getVoices();
+    if (initial.length) {
+      syncVoices(initial, soundEngine.selectedVoice);
+    }
+
+    return () => {
+      soundEngine.onVoicesLoaded = null;
+    };
+  }, [selectedVoiceURI]);
+
   // Wake Lock за екрана
   useEffect(() => {
     const requestWakeLock = async () => {
@@ -92,6 +122,13 @@ export default function App() {
       setTimeLeft(prepDuration > 0 ? prepDuration : workDuration);
     }
   }, [prepDuration, workDuration, phase]);
+
+  const handleVoiceChange = (e) => {
+    const uri = e.target.value;
+    setSelectedVoiceURI(uri);
+    soundEngine.setVoiceByURI(uri);
+    soundEngine.speak(tempoWord);
+  };
 
   // Стабилна функция без зависимост от activeCombo state, за да не презарежда таймера
   const pickNextCombo = useCallback(
@@ -428,6 +465,23 @@ export default function App() {
               Обявявай комбинации ({tempoMode ? 'на всеки 30 сек за 20-те сек' : 'на всеки 20 сек'})
             </span>
           </label>
+
+          {voiceEnabled && voices.length > 0 && (
+            <div className="voice-selector-row">
+              <label htmlFor="voice-select">Глас на треньора:</label>
+              <select
+                id="voice-select"
+                value={selectedVoiceURI}
+                onChange={handleVoiceChange}
+              >
+                {voices.map((v) => (
+                  <option key={v.voiceURI} value={v.voiceURI}>
+                    {v.name} ({v.lang})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
       </section>
 
