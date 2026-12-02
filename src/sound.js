@@ -1,3 +1,12 @@
+const EN_MAP = {
+  'Темпо!': 'Tempo!',
+  'Работа!': 'Work!',
+  'Нормално!': 'Normal!',
+  'Приготви се': 'Get ready',
+  'Почивка': 'Rest',
+  'Край на тренировката': 'Workout complete',
+};
+
 class SoundEngine {
   constructor() {
     this.ctx = null;
@@ -9,25 +18,21 @@ class SoundEngine {
 
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       const loadVoices = () => {
-        const voices = window.speechSynthesis.getVoices();
-        if (!voices.length) return;
+        const filtered = this.getCleanVoices();
+        if (!filtered.length) return;
 
-        // 1. Ако вече си избрал конкретен глас от менюто
         const savedVoice = this.preferredVoiceURI
-          ? voices.find((v) => v.voiceURI === this.preferredVoiceURI)
+          ? filtered.find((v) => v.voiceURI === this.preferredVoiceURI)
           : null;
 
-        // 2. Иначе търсим директно Yuri (мъжки глас), после друг руски/български
         this.selectedVoice =
           savedVoice ||
-          voices.find((v) => v.name.toLowerCase().includes('yuri')) ||
-          voices.find((v) => v.lang.toLowerCase().startsWith('ru')) ||
-          voices.find((v) => v.lang.toLowerCase().startsWith('bg')) ||
-          voices.find((v) => v.default) ||
-          voices[0];
+          filtered.find((v) => v.name.toLowerCase().includes('yuri')) ||
+          filtered.find((v) => v.lang.toLowerCase().startsWith('ru')) ||
+          filtered[0];
 
         if (this.onVoicesLoaded) {
-          this.onVoicesLoaded(voices, this.selectedVoice);
+          this.onVoicesLoaded(filtered, this.selectedVoice);
         }
       };
 
@@ -36,16 +41,40 @@ class SoundEngine {
     }
   }
 
-  getVoices() {
+  // Връща само 2 чисти опции: глас за кирилица (Yuri/RU) и 1 английски (Daniel)
+  getCleanVoices() {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return [];
-    return window.speechSynthesis.getVoices();
+    const all = window.speechSynthesis.getVoices();
+    if (!all.length) return [];
+
+    const result = [];
+
+    // 1. Глас за кирилица (приоритет за Yuri)
+    const cyrillicVoice =
+      all.find((v) => v.name.toLowerCase().includes('yuri')) ||
+      all.find((v) => v.lang.toLowerCase().startsWith('ru'));
+
+    if (cyrillicVoice) {
+      result.push(cyrillicVoice);
+    }
+
+    // 2. Един английски мъжки глас (Daniel)
+    const englishVoice =
+      all.find((v) => v.name.toLowerCase().includes('daniel')) ||
+      all.find((v) => v.lang.toLowerCase() === 'en-gb') ||
+      all.find((v) => v.lang.toLowerCase() === 'en-us');
+
+    if (englishVoice) {
+      result.push(englishVoice);
+    }
+
+    return result;
   }
 
   setVoiceByURI(voiceURI) {
     this.preferredVoiceURI = voiceURI;
     localStorage.setItem('boxing_timer_voice', voiceURI);
-    const voices = this.getVoices();
-    const found = voices.find((v) => v.voiceURI === voiceURI);
+    const found = this.getCleanVoices().find((v) => v.voiceURI === voiceURI);
     if (found) {
       this.selectedVoice = found;
     }
@@ -72,6 +101,17 @@ class SoundEngine {
     this.voiceEnabled = enabled;
   }
 
+  translateIfEnglish(text) {
+    if (!this.selectedVoice || !this.selectedVoice.lang.toLowerCase().startsWith('en')) {
+      return text;
+    }
+    let translated = text;
+    for (const [bg, en] of Object.entries(EN_MAP)) {
+      translated = translated.replace(bg, en);
+    }
+    return translated;
+  }
+
   speak(text) {
     if (this.muted || !this.voiceEnabled || !('speechSynthesis' in window)) return;
 
@@ -80,14 +120,16 @@ class SoundEngine {
       synth.cancel();
     }
 
+    const finalPhrase = this.translateIfEnglish(text);
+
     setTimeout(() => {
-      const utterance = new SpeechSynthesisUtterance(text);
+      const utterance = new SpeechSynthesisUtterance(finalPhrase);
       if (this.selectedVoice) {
         utterance.voice = this.selectedVoice;
         utterance.lang = this.selectedVoice.lang;
       }
       utterance.rate = 1.05;
-      utterance.pitch = 0.95; // Леко по-плътен мъжки тембър
+      utterance.pitch = 0.95;
       utterance.volume = 1.0;
 
       synth.speak(utterance);
