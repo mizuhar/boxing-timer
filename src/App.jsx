@@ -6,7 +6,7 @@ const PRESETS = [
   { id: 'sparring', label: 'Спаринг (3:00 / 1:00 × 6)', rounds: 6, work: 180, rest: 60, prep: 10 },
   { id: 'pro', label: 'Профи (3:00 / 1:00 × 12)', rounds: 12, work: 180, rest: 60, prep: 10 },
   { id: 'amateur', label: 'Аматьорски (2:00 / 1:00)', rounds: 3, work: 120, rest: 60, prep: 10 },
-  { id: 'bag', label: 'Чувал 30-сек (3:00 / 1:00)', rounds: 6, work: 180, rest: 60, prep: 10, tempo: true, combos: true },
+  { id: 'bag', label: 'Чувал 20/10 (3:00 / 1:00)', rounds: 6, work: 180, rest: 60, prep: 10, tempo: true, combos: true },
 ];
 
 const DEFAULT_COMBOS = [
@@ -34,7 +34,7 @@ export default function App() {
   const [prepDuration, setPrepDuration] = useState(10);
   const [muted, setMuted] = useState(false);
 
-  // Настройки за 30-сек интервали и гласови команди
+  // Настройки за 20/10 интервали и гласови команди
   const [tempoMode, setTempoMode] = useState(true);
   const [tempoWord, setTempoWord] = useState('Темпо!'); // 'Темпо!' | 'Работа!'
   const [voiceEnabled, setVoiceEnabled] = useState(true);
@@ -60,6 +60,8 @@ export default function App() {
   const [isRunning, setIsRunning] = useState(false);
 
   const wakeLockRef = useRef(null);
+  const activeComboRef = useRef(activeCombo);
+  activeComboRef.current = activeCombo;
 
   useEffect(() => {
     localStorage.setItem('boxing_timer_combos', JSON.stringify(combos));
@@ -91,14 +93,18 @@ export default function App() {
     }
   }, [prepDuration, workDuration, phase]);
 
- const pickNextCombo = useCallback(
+  // Стабилна функция без зависимост от activeCombo state, за да не презарежда таймера
+  const pickNextCombo = useCallback(
     (announce = false, prefix = '') => {
       if (!combosEnabled || combos.length === 0) {
         if (announce && prefix) soundEngine.speak(prefix);
         return null;
       }
-      const pool = combos.length > 1 ? combos.filter((c) => c.code !== activeCombo?.code) : combos;
+      const currentCode = activeComboRef.current?.code;
+      const pool = combos.length > 1 ? combos.filter((c) => c.code !== currentCode) : combos;
       const chosen = pool[Math.floor(Math.random() * pool.length)];
+
+      activeComboRef.current = chosen;
       setActiveCombo(chosen);
 
       const spokenCombo = chosen.code.replace(/-/g, ', ');
@@ -107,7 +113,7 @@ export default function App() {
       }
       return spokenCombo;
     },
-    [combosEnabled, combos, activeCombo]
+    [combosEnabled, combos]
   );
 
   const toggleMute = () => {
@@ -147,7 +153,7 @@ export default function App() {
         setPhase('work');
         setTimeLeft(workDuration);
         soundEngine.playBell(1);
-        pickNextCombo(true);
+        setTimeout(() => pickNextCombo(true), 450);
       }
       setIsRunning(true);
       return;
@@ -192,7 +198,7 @@ export default function App() {
     }
   }, [phase, currentRound, totalRounds, workDuration, restDuration, pickNextCombo]);
 
-  // 1. Само отброява секундите без странични ефекти вътре
+  // 1. Само отброява секундите
   useEffect(() => {
     if (!isRunning) return;
 
@@ -212,22 +218,25 @@ export default function App() {
       return;
     }
 
-   if (phase === 'work') {
+    if (phase === 'work') {
       const elapsed = workDuration - timeLeft;
 
-      // На всеки кръгли 30 секунди (30, 60, 90, 120, 150...) излизаме от ускорението
-      if (elapsed > 0 && elapsed % 30 === 0) {
-        if (tempoMode) {
+      if (tempoMode) {
+        // Режим 20 + 10 сек:
+        // На 30, 60, 90... -> връщаме в „Нормално!“ и сменяме комбинацията за новите 20 сек
+        if (elapsed > 0 && elapsed % 30 === 0) {
           const nextComboSpoken = pickNextCombo(false);
           soundEngine.playNormalAlert(nextComboSpoken || '');
-        } else {
+        }
+        // На 20, 50, 80... -> последните 10 сек са „Темпо!“ / „Работа!“ (комбинацията остава същата)
+        if (elapsed % 30 === 20) {
+          soundEngine.playTempoAlert(tempoWord);
+        }
+      } else {
+        // Стандартен режим (без 20/10): сменяме комбинацията на всеки 20 секунди
+        if (elapsed > 0 && elapsed % 20 === 0) {
           pickNextCombo(true);
         }
-      }
-
-      // На 20-та секунда от всеки 30-секунден блок -> „Темпо!“ / „Работа!“
-      if (tempoMode && elapsed % 30 === 20) {
-        soundEngine.playTempoAlert(tempoWord);
       }
     }
 
@@ -237,9 +246,8 @@ export default function App() {
     }
   }, [timeLeft, isRunning, phase, workDuration, tempoMode, tempoWord, advancePhase, pickNextCombo]);
 
-  // Изчисляваме позицията вътре в текущия 30-секунден интервал
   const elapsedInRound = phase === 'work' ? workDuration - timeLeft : 0;
-  const secInBlock = elapsedInRound % 30; // 0..29
+  const secInBlock = elapsedInRound % 30;
   const isTempoBurst = phase === 'work' && tempoMode && secInBlock >= 20 && timeLeft > 0;
   const blockRemaining = 30 - secInBlock;
 
@@ -375,7 +383,7 @@ export default function App() {
         </div>
       </main>
 
-      {/* Настройки на 30-сек интервал и глас */}
+      {/* Настройки на 20/10 интервал и глас */}
       <section className="panel">
         <h3>Интервали и гласови команди</h3>
         <div className="feature-toggles">
@@ -386,7 +394,7 @@ export default function App() {
               onChange={(e) => setTempoMode(e.target.checked)}
             />
             <span>
-              На всеки <strong>30 сек</strong> — последните <strong>10 сек</strong> са ускорение
+              Режим <strong>20 + 10 сек</strong> (20 сек нормално + 10 сек ускорение)
             </span>
           </label>
 
@@ -416,7 +424,9 @@ export default function App() {
               checked={combosEnabled}
               onChange={(e) => setCombosEnabled(e.target.checked)}
             />
-            <span>Обявявай боксови комбинации на всеки 30 сек</span>
+            <span>
+              Обявявай комбинации ({tempoMode ? 'на всеки 30 сек за 20-те сек' : 'на всеки 20 сек'})
+            </span>
           </label>
         </div>
       </section>
