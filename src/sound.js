@@ -27,8 +27,7 @@ class SoundEngine {
 
         this.selectedVoice =
           savedVoice ||
-          filtered.find((v) => v.name.toLowerCase().includes('yuri')) ||
-          filtered.find((v) => v.lang.toLowerCase().startsWith('ru')) ||
+          filtered.find((v) => v.lang.toLowerCase().startsWith('bg')) ||
           filtered[0];
 
         if (this.onVoicesLoaded) {
@@ -41,7 +40,7 @@ class SoundEngine {
     }
   }
 
-  // Връща само 2 чисти опции: глас за кирилица (Yuri/RU) и 1 английски (Daniel)
+  // Връща 2 чисти опции: български глас (Daria) и английски мъжки глас (Daniel)
   getCleanVoices() {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return [];
     const all = window.speechSynthesis.getVoices();
@@ -49,16 +48,16 @@ class SoundEngine {
 
     const result = [];
 
-    // 1. Глас за кирилица (приоритет за Yuri)
-    const cyrillicVoice =
-      all.find((v) => v.name.toLowerCase().includes('yuri')) ||
+    // 1. Български глас (с резервен вариант за компютър без BG пакет)
+    const bgVoice =
+      all.find((v) => v.lang.toLowerCase().startsWith('bg')) ||
       all.find((v) => v.lang.toLowerCase().startsWith('ru'));
 
-    if (cyrillicVoice) {
-      result.push(cyrillicVoice);
+    if (bgVoice) {
+      result.push(bgVoice);
     }
 
-    // 2. Един английски мъжки глас (Daniel)
+    // 2. Английски мъжки глас (Daniel)
     const englishVoice =
       all.find((v) => v.name.toLowerCase().includes('daniel')) ||
       all.find((v) => v.lang.toLowerCase() === 'en-gb') ||
@@ -128,8 +127,8 @@ class SoundEngine {
         utterance.voice = this.selectedVoice;
         utterance.lang = this.selectedVoice.lang;
       }
-      utterance.rate = 1.05;
-      utterance.pitch = 0.95;
+      utterance.rate = 1.06;
+      utterance.pitch = 1.0;
       utterance.volume = 1.0;
 
       synth.speak(utterance);
