@@ -87,7 +87,7 @@ export default function App() {
     };
 
     soundEngine.onVoicesLoaded = syncVoices;
-    const initial = soundEngine.getVoices();
+    const initial = soundEngine.getCleanVoices();
     if (initial.length) {
       syncVoices(initial, soundEngine.selectedVoice);
     }
