@@ -9,16 +9,43 @@ const PRESETS = [
   { id: 'bag', label: 'Чувал 20/10 (3:00 / 1:00)', rounds: 6, work: 180, rest: 60, prep: 10, tempo: true, combos: true },
 ];
 
+// 1-6: Глава | 7-12: Тяло
+const PUNCH_MAP = {
+  1: 'Ляв',
+  2: 'Десен',
+  3: 'Ляво кроше',
+  4: 'Дясно кроше',
+  5: 'Ляв ъперкът',
+  6: 'Десен ъперкът',
+  7: 'Ляв в тялото',
+  8: 'Десен в тялото',
+  9: 'Ляво кроше в тялото',
+  10: 'Дясно кроше в тялото',
+  11: 'Ляв ъперкът в тялото',
+  12: 'Десен ъперкът в тялото',
+};
+
 const DEFAULT_COMBOS = [
-  { code: '1 - 2', desc: 'Ляв прав – Десен прав' },
-  { code: '1 - 1 - 2', desc: 'Двоен ляв – Десен прав' },
-  { code: '1 - 2 - 3', desc: 'Ляв прав – Десен прав – Ляво кроше' },
-  { code: '1 - 2 - 3 - 2', desc: 'Ляв – Десен – Ляво кроше – Десен прав' },
-  { code: '1 - 2 - 5 - 2', desc: 'Ляв – Десен – Ляв ъперкът – Десен прав' },
-  { code: '3 - 2 - 3', desc: 'Ляво кроше – Десен прав – Ляво кроше' },
-  { code: '1 - 6 - 3 - 2', desc: 'Ляв прав – Десен ъперкът – Ляво кроше – Десен' },
-  { code: '2 - 3 - 2', desc: 'Десен прав – Ляво кроше – Десен прав' },
+  { code: '1 - 2', desc: 'Ляв – Десен' },
+  { code: '1 - 1 - 2', desc: 'Ляв – Ляв – Десен' },
+  { code: '1 - 2 - 3', desc: 'Ляв – Десен – Ляво кроше' },
+  { code: '1 - 2 - 3 - 2', desc: 'Ляв – Десен – Ляво кроше – Десен' },
+  { code: '1 - 2 - 9', desc: 'Ляв – Десен – Ляво кроше в тялото' },
+  { code: '1 - 8 - 3 - 2', desc: 'Ляв – Десен в тялото – Ляво кроше – Десен' },
+  { code: '1 - 2 - 5 - 2', desc: 'Ляв – Десен – Ляв ъперкът – Десен' },
+  { code: '7 - 2 - 3', desc: 'Ляв в тялото – Десен – Ляво кроше' },
+  { code: '1 - 2 - 9 - 3', desc: 'Ляв – Десен – Ляво кроше в тялото – Ляво кроше' },
+  { code: '1 - 6 - 3 - 2', desc: 'Ляв – Десен ъперкът – Ляво кроше – Десен' },
 ];
+
+function comboToWords(code, separator = ', ') {
+  const parts = code
+    .split(/[\s,-]+/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  return parts.map((token) => PUNCH_MAP[token] || token).join(separator);
+}
 
 function formatTime(totalSeconds) {
   const mins = Math.floor(totalSeconds / 60);
@@ -47,7 +74,7 @@ export default function App() {
   const [combosEnabled, setCombosEnabled] = useState(true);
   const [combos, setCombos] = useState(() => {
     try {
-      const saved = localStorage.getItem('boxing_timer_combos');
+      const saved = localStorage.getItem('boxing_timer_combos_v2');
       return saved ? JSON.parse(saved) : DEFAULT_COMBOS;
     } catch {
       return DEFAULT_COMBOS;
@@ -68,20 +95,14 @@ export default function App() {
   activeComboRef.current = activeCombo;
 
   useEffect(() => {
-    localStorage.setItem('boxing_timer_combos', JSON.stringify(combos));
+    localStorage.setItem('boxing_timer_combos_v2', JSON.stringify(combos));
   }, [combos]);
 
-  // Синхронизиране на системните гласове (приоритет за Yuri)
+  // Синхронизиране на системните гласове
   useEffect(() => {
     const syncVoices = (list, current) => {
-      const relevant = list.filter(
-        (v) =>
-          v.lang.toLowerCase().startsWith('ru') ||
-          v.lang.toLowerCase().startsWith('bg') ||
-          v.lang.toLowerCase().startsWith('en')
-      );
-      setVoices(relevant.length ? relevant : list);
-      if (current && !selectedVoiceURI) {
+      setVoices(list);
+      if (current && !list.some((v) => v.voiceURI === selectedVoiceURI)) {
         setSelectedVoiceURI(current.voiceURI);
       }
     };
@@ -130,7 +151,7 @@ export default function App() {
     soundEngine.speak(tempoWord);
   };
 
-  // Стабилна функция без зависимост от activeCombo state, за да не презарежда таймера
+  // Избира следваща комбинация и я преобразува в имена на удари за гласа
   const pickNextCombo = useCallback(
     (announce = false, prefix = '') => {
       if (!combosEnabled || combos.length === 0) {
@@ -144,7 +165,7 @@ export default function App() {
       activeComboRef.current = chosen;
       setActiveCombo(chosen);
 
-      const spokenCombo = chosen.code.replace(/-/g, ', ');
+      const spokenCombo = comboToWords(chosen.code, ', ');
       if (announce) {
         soundEngine.speak(prefix ? `${prefix} ${spokenCombo}` : spokenCombo);
       }
@@ -259,25 +280,20 @@ export default function App() {
       const elapsed = workDuration - timeLeft;
 
       if (tempoMode) {
-        // Режим 20 + 10 сек:
-        // На 30, 60, 90... -> връщаме в „Нормално!“ и сменяме комбинацията за новите 20 сек
         if (elapsed > 0 && elapsed % 30 === 0) {
           const nextComboSpoken = pickNextCombo(false);
           soundEngine.playNormalAlert(nextComboSpoken || '');
         }
-        // На 20, 50, 80... -> последните 10 сек са „Темпо!“ / „Работа!“ (комбинацията остава същата)
         if (elapsed % 30 === 20) {
           soundEngine.playTempoAlert(tempoWord);
         }
       } else {
-        // Стандартен режим (без 20/10): сменяме комбинацията на всеки 20 секунди
         if (elapsed > 0 && elapsed % 20 === 0) {
           pickNextCombo(true);
         }
       }
     }
 
-    // Последните 3 секунди преди смяна на фазата
     if (timeLeft > 0 && timeLeft <= 3) {
       soundEngine.playTick(false);
     }
@@ -298,12 +314,15 @@ export default function App() {
 
   const handleAddCombo = (e) => {
     e.preventDefault();
-    if (!newComboCode.trim()) return;
+    const cleanedCode = newComboCode.trim();
+    if (!cleanedCode) return;
+
+    const autoDesc = comboToWords(cleanedCode, ' – ');
     setCombos((prev) => [
       ...prev,
       {
-        code: newComboCode.trim(),
-        desc: newComboDesc.trim() || 'Потребителска комбинация',
+        code: cleanedCode,
+        desc: newComboDesc.trim() || autoDesc,
       },
     ]);
     setNewComboCode('');
@@ -363,7 +382,7 @@ export default function App() {
 
         <div className="clock-display">{formatTime(timeLeft)}</div>
 
-        {/* Визуална лента за 30-секундния цикъл (20 сек нормално + 10 сек Темпо) */}
+        {/* Визуална лента за 30-секундния цикъл */}
         {tempoMode && phase === 'work' && (
           <div className="tempo-bar-wrap">
             <div className="tempo-bar-labels">
@@ -390,7 +409,7 @@ export default function App() {
               <button
                 type="button"
                 className="btn-next-combo"
-                onClick={() => pickNextCombo(phase === 'work')}
+                onClick={() => pickNextCombo(true)}
               >
                 ↻ Следваща
               </button>
@@ -488,14 +507,22 @@ export default function App() {
       {/* Управление на комбинациите */}
       {combosEnabled && (
         <section className="panel">
-          <h3>Списък с комбинации (1=Ляв, 2=Десен, 3=Л.кроше, 4=Д.кроше, 5=Л.ъперкът, 6=Д.ъперкът)</h3>
+          <h3>
+            Глава: 1=Ляв, 2=Десен, 3=Л.кроше, 4=Д.кроше, 5=Л.ъперкът, 6=Д.ъперкът
+            <br />
+            Тяло: 7=Ляв, 8=Десен, 9=Л.кроше, 10=Д.кроше, 11=Л.ъперкът, 12=Д.ъперкът
+          </h3>
 
           <div className="combos-tags">
             {combos.map((c, idx) => (
               <div
                 key={`${c.code}-${idx}`}
                 className={`combo-pill ${activeCombo?.code === c.code ? 'active' : ''}`}
-                onClick={() => setActiveCombo(c)}
+                onClick={() => {
+                  setActiveCombo(c);
+                  soundEngine.init();
+                  soundEngine.speak(comboToWords(c.code, ', '));
+                }}
               >
                 <div>
                   <strong>{c.code}</strong>
@@ -520,7 +547,7 @@ export default function App() {
           <form onSubmit={handleAddCombo} className="add-combo-form">
             <input
               type="text"
-              placeholder="Напр. 1 - 2 - 3 - 6"
+              placeholder="Напр. 1 - 2 - 9 - 2"
               value={newComboCode}
               onChange={(e) => setNewComboCode(e.target.value)}
             />

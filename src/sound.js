@@ -1,11 +1,23 @@
-const EN_MAP = {
-  'Темпо!': 'Tempo!',
-  'Работа!': 'Work!',
-  'Нормално!': 'Normal!',
-  'Приготви се': 'Get ready',
-  'Почивка': 'Rest',
-  'Край на тренировката': 'Workout complete',
-};
+const EN_REPLACEMENTS = [
+  ['Ляво кроше в тялото', 'Left hook body'],
+  ['Дясно кроше в тялото', 'Right hook body'],
+  ['Ляв ъперкът в тялото', 'Left uppercut body'],
+  ['Десен ъперкът в тялото', 'Right uppercut body'],
+  ['Ляв в тялото', 'Left body'],
+  ['Десен в тялото', 'Right body'],
+  ['Ляво кроше', 'Left hook'],
+  ['Дясно кроше', 'Right hook'],
+  ['Ляв ъперкът', 'Left uppercut'],
+  ['Десен ъперкът', 'Right uppercut'],
+  ['Ляв', 'Left'],
+  ['Десен', 'Right'],
+  ['Темпо!', 'Tempo!'],
+  ['Работа!', 'Work!'],
+  ['Нормално!', 'Normal!'],
+  ['Приготви се', 'Get ready'],
+  ['Почивка', 'Rest'],
+  ['Край на тренировката', 'Workout complete'],
+];
 
 class SoundEngine {
   constructor() {
@@ -40,7 +52,6 @@ class SoundEngine {
     }
   }
 
-  // Връща 2 чисти опции: български глас (Daria) и английски мъжки глас (Daniel)
   getCleanVoices() {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return [];
     const all = window.speechSynthesis.getVoices();
@@ -48,7 +59,6 @@ class SoundEngine {
 
     const result = [];
 
-    // 1. Български глас (с резервен вариант за компютър без BG пакет)
     const bgVoice =
       all.find((v) => v.lang.toLowerCase().startsWith('bg')) ||
       all.find((v) => v.lang.toLowerCase().startsWith('ru'));
@@ -57,7 +67,6 @@ class SoundEngine {
       result.push(bgVoice);
     }
 
-    // 2. Английски мъжки глас (Daniel)
     const englishVoice =
       all.find((v) => v.name.toLowerCase().includes('daniel')) ||
       all.find((v) => v.lang.toLowerCase() === 'en-gb') ||
@@ -105,8 +114,8 @@ class SoundEngine {
       return text;
     }
     let translated = text;
-    for (const [bg, en] of Object.entries(EN_MAP)) {
-      translated = translated.replace(bg, en);
+    for (const [bg, en] of EN_REPLACEMENTS) {
+      translated = translated.split(bg).join(en);
     }
     return translated;
   }
@@ -127,7 +136,7 @@ class SoundEngine {
         utterance.voice = this.selectedVoice;
         utterance.lang = this.selectedVoice.lang;
       }
-      utterance.rate = 1.06;
+      utterance.rate = 1.05;
       utterance.pitch = 1.0;
       utterance.volume = 1.0;
 
