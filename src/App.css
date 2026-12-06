@@ -640,3 +640,24 @@ button {
   padding: 0.55rem 0.65rem;
   font-size: 16px;
 }
+/* Корекция за подредбата на бутоните „Темпо!“ и „Работа!“ */
+.word-selector {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+}
+
+.word-selector span {
+  flex: 1 1 100%;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.word-selector button {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0.5rem 0.6rem;
+  text-align: center;
+}
